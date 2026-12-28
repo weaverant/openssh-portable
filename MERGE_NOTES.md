@@ -449,9 +449,10 @@ silently reused and the build proves nothing. Afterwards
 `(Get-Item bin\x64\Release\libcrypto.dll).VersionInfo` must show the new
 version.
 
-On 2026-12-28 the release `libcrypto.dll` was gone from `vcpkg_installed`, cause
-unknown; the build then fails only in the unit tests' copy step. The same file is
-in vcpkg's binary cache (`%LOCALAPPDATA%\vcpkg\archives`).
+If `libcrypto.dll` vanishes from `vcpkg_installed`, MSBuild's clean step deleted it:
+vcpkg's built-in DLL copy logs the source path as a build output. `paths.targets`
+turns that method off (`VcpkgXUseBuiltInApplocalDeps`, found 2026-12-28). The
+symptom is a failing copy step in the unit test projects, on the second rebuild.
 
 ## Version floor
 
