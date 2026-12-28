@@ -133,7 +133,9 @@ git tag v<X>.<Y>p<N>-win32
   byte inside its text, and `gss-sspi.c` counted the closing one. `ssh` died
   whenever there was no Kerberos ticket. Only a login test shows this: a domain
   controller and a joined server, `GSSAPIAuthentication yes`. By name the user
-  gets in, as another user not; by address `ssh` must go on to the key.
+  gets in, as another user not; by address `ssh` must go on to the key. Run the
+  client as a domain user (a scheduled task does), and set `PerSourcePenalties no`
+  on the server, or it blocks the client after a few refusals.
 - **A setup step sits only in the `fork()` branch.** `child_auth_done()` in
   `sshd.c` reads the startup pipe and relies on `set_nonblock()` just before
   `fork()`. Our `posix_spawn` branch needs the same line, or one stuck child
@@ -377,7 +379,9 @@ Some upstream files carry Windows-specific edits. Recurring ones:
    Developer Mode; unelevated they fail on `symlink() = -1`, which is
    environmental, not a regression. The suite stops at the first failed
    assert, so an unelevated run says nothing about the tests after the
-   symlink ones: run it elevated once. Microsoft's 10.5p1 base wired in
+   symlink ones: run it elevated once. It can leave `chroot-testdir/` in the
+   current folder: delete the two links in it first, then the folder.
+   Microsoft's 10.5p1 base wired in
    `unittest-crypto`; upstream's `regress/unittests/servconf` (10.4p1) and our
    `unittest-utf8.vcxproj` are not in the Win32 solution, which leaves nine suites.
 3. **Checks that need neither elevation nor credentials** — worth running
@@ -483,11 +487,11 @@ The Win32 compat layer renumbers signals in
 
 come from `sshd.c:977` (upstream OpenBSD, introduced 2021-06-04) and
 print the raw integer with `%d`. On this Win32 build "signal 8" means
-SIGTERM, not SIGFPE. Typical triggers: `CTRL_LOGOFF_EVENT` at user
-logoff, `CTRL_SHUTDOWN_EVENT` at reboot, or the SCM stopping the
-service (see `native_sig_handler` in
-`contrib/win32/win32compat/signal.c`). This is a clean shutdown — the
-SCM restarts the service a few seconds later. Not a crash.
+SIGTERM, not SIGFPE. The usual trigger is Windows shutting down (see
+`native_sig_handler` in `contrib/win32/win32compat/signal.c`). Not a crash:
+sshd exits before the SCM stops it, so the System log gets up to three errors
+per shutdown (7031 "terminated unexpectedly", 7000), on 10.6p2 as well. A user
+logging off does not stop sshd or open sessions (Server 2022, 2026-12-28).
 
 Don't patch the upstream `logit` call to "fix" this — it costs merge
 friction for a cosmetic change. Document here instead.

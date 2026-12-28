@@ -29,13 +29,6 @@ trigger forces one, see `MERGE_NOTES.md`).
   - Silent install with `INSTALLFOLDER=C:\X /qn`: verify property honored.
   - Upgrade rev 1 → next rev: verify path preserved and services restart.
 
-## Documentation
-
-- **Promote hvc.exe known-issue note from release notes into `README.md`.**
-  Currently lives only in the `v10.3p1-win32.1` release description. Should
-  move to the `## Known issues` section in README so it's visible without
-  navigating to a release tag.
-
 ## Retiring the fork
 
 - **Exit test, check each cycle.** Retire once Microsoft ships two upstream
