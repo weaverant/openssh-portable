@@ -64,6 +64,7 @@ struct agent_connection {
 	
 	size_t nsession_ids;
 	struct hostkey_sid *session_ids;
+	int session_bind_attempted;
 };
 
 void agent_connection_on_io(struct agent_connection*, DWORD, OVERLAPPED*);

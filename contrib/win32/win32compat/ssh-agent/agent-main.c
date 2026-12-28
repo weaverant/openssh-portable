@@ -43,6 +43,7 @@
 char* allowed_providers = NULL;
 
 int remote_add_provider;
+int remote_add_fido;
 
 int scm_start_service(DWORD, LPWSTR*);
 
@@ -132,15 +133,18 @@ wmain(int argc, wchar_t **wargv)
 	_set_invalid_parameter_handler(invalid_parameter_handler);
 	w32posix_initialize();
 	fix_cwd();
-	/* Check if -Oallow-remote-pkcs11 has been passed in for all scenarios */
+	/* Check if -Oallow-remote-pkcs11/-fido have been passed in for all scenarios */
 	if (argc >= 2) {
 		for (int i = 0; i < argc; i++) {
 			if (wcsncmp(wargv[i], L"-O", 2) == 0) {
 				if (wcsncmp(wargv[i], L"-Oallow-remote-pkcs11", 21) == 0) {
 					remote_add_provider = 1;
 				}
+				else if (wcscmp(wargv[i], L"-Oallow-remote-fido") == 0) {
+					remote_add_fido = 1;
+				}
 				else {
-					fatal("Unknown -O option; only allow-remote-pkcs11 is supported");
+					fatal("Unknown -O option; only allow-remote-pkcs11 and allow-remote-fido are supported");
 				}
 			}
 			else if (wcsncmp(wargv[i], L"-P", 2) == 0) {

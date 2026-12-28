@@ -47,6 +47,14 @@
 
 extern char* allowed_providers;
 extern int remote_add_provider;
+extern int remote_add_fido;
+
+/* a connection that failed to identify itself counts as remote as well */
+static int
+socket_is_remote(struct agent_connection *con)
+{
+	return con->session_bind_attempted || con->nsession_ids != 0;
+}
 
 /* 
  * get registry root where keys are stored 
@@ -357,6 +365,12 @@ process_add_identity(struct sshbuf* request, struct sshbuf* response, struct age
 	if ((r = parse_key_constraints(request)) != 0) {
 		if (r != SSH_ERR_FEATURE_UNSUPPORTED)
 			request_invalid = 1;
+		goto done;
+	}
+
+	if (sshkey_is_sk(key) && socket_is_remote(con) && !remote_add_fido) {
+		verbose("failed add of %s key: remote addition of "
+		    "authenticator-hosted keys is disabled", sshkey_type(key));
 		goto done;
 	}
 
@@ -711,7 +725,7 @@ int process_add_smartcard_key(struct sshbuf* request, struct sshbuf* response, s
 		goto done;
 	}
 
-	if (con->nsession_ids != 0 && !remote_add_provider) {
+	if (socket_is_remote(con) && !remote_add_provider) {
 		verbose("failed PKCS#11 add of \"%.100s\": remote addition of "
 		    "providers is disabled", provider);
 		goto done;
@@ -864,6 +878,12 @@ int process_remove_smartcard_key(struct sshbuf* request, struct sshbuf* response
 		goto done;
 	}
 
+	if (socket_is_remote(con) && !remote_add_provider) {
+		verbose("failed PKCS#11 remove of \"%.100s\": remote removal of "
+		    "providers is disabled", provider);
+		goto done;
+	}
+
 	if (realpath(provider, canonical_provider) == NULL) {
 		error("failed PKCS#11 add of \"%.100s\": realpath: %s",
 			provider, strerror(errno));
@@ -1005,11 +1025,17 @@ process_ext_session_bind(struct sshbuf* request, struct agent_connection* con)
 	u_char fwd = 0;
 
 	debug2_f("entering");
+	con->session_bind_attempted = 1;
 	if ((r = sshkey_froms(request, &key)) != 0 ||
 	    (r = sshbuf_froms(request, &sid)) != 0 ||
 	    (r = sshbuf_froms(request, &sig)) != 0 ||
 	    (r = sshbuf_get_u8(request, &fwd)) != 0) {
 		error_fr(r, "parse");
+		goto out;
+	}
+	if (sshbuf_len(sid) > AGENT_MAX_SID_LEN) {
+		error_f("session ID too long");
+		r = -1;
 		goto out;
 	}
 	if ((fp = sshkey_fingerprint(key, SSH_FP_HASH_DEFAULT,

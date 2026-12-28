@@ -40,6 +40,7 @@
 
 extern char* allowed_providers;
 extern int remote_add_provider;
+extern int remote_add_fido;
 
 char* sshagent_con_username;
 HANDLE sshagent_client_primary_token;
@@ -172,14 +173,10 @@ agent_listen_loop()
 				memset(&si, 0, sizeof(STARTUPINFOW));
 				GetModuleFileNameW(NULL, module_path, PATH_MAX);
 				SetHandleInformation(con, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-				if (remote_add_provider == 1) {
-					if (swprintf_s(path, PATH_MAX, L"%s %d %s -P \"%S\"", module_path, (int)(intptr_t)con, L"-Oallow-remote-pkcs11", allowed_providers) == -1)
-						verbose("Failed to create child process %ls ERROR:%d", module_path, GetLastError());
-				}
-				else {
-					if (swprintf_s(path, PATH_MAX, L"%s %d -P \"%S\"", module_path, (int)(intptr_t)con, allowed_providers) == -1)
-						verbose("Failed to create child process %ls ERROR:%d", module_path, GetLastError());
-				}
+				if (swprintf_s(path, PATH_MAX, L"%s %d%s%s -P \"%S\"", module_path, (int)(intptr_t)con,
+				    remote_add_provider ? L" -Oallow-remote-pkcs11" : L"",
+				    remote_add_fido ? L" -Oallow-remote-fido" : L"", allowed_providers) == -1)
+					verbose("Failed to create child process %ls ERROR:%d", module_path, GetLastError());
 				if (CreateProcessW(NULL, path, NULL, NULL, TRUE, DETACHED_PROCESS, NULL, NULL, &si, &pi) == FALSE) {
 					verbose("Failed to create child process %ls ERROR:%d", module_path, GetLastError());
 				} else {
