@@ -1,8 +1,8 @@
 # Upstream Merge Notes
 
 How to merge a new upstream OpenSSH release into this Win32 fork. Written from
-the 10.3p1, 10.4p1, 10.5p1, 10.6p1 and 10.6p2 merges; update this file as each new merge
-teaches us something.
+the 10.3p1, 10.4p1, 10.5p1, 10.6p1, 10.6p2 and 10.7p1 merges; update this file as
+each new merge teaches us something.
 
 ## Remotes
 
@@ -34,7 +34,7 @@ of a configured remote.
   security patches matter.
 - Updates to `win32/latestw_all` (PowerShell/openssh-portable). Quiet for
   months, then Microsoft merged 10.1p1, 10.2p1 and 10.3p1 within ten days
-  (last moved 2026-10-30, to 10.5p1). Check before each merge; when it has moved, see
+  (last moved 2026-12-04, to 10.6p1). Check before each merge; when it has moved, see
   "When the base has merged releases we already carry" below.
 
 Monitoring is currently a GitHub release watch on `openssh/openssh-portable`.
@@ -118,6 +118,33 @@ Then build, fix, test, tag:
 git tag v<X>.<Y>p<N>-win32
 ```
 
+### What git does not flag
+
+10.7p1 had 27 content conflicts, all easy. What broke Windows merged cleanly:
+
+- **An upstream function starts to `fork()`.** `lls` in `sftp.c` now forks and
+  runs `ls`, which ends the session here. Our branch keeps going through the
+  shell. Grep every merge for new `fork(`, `exec`, `socketpair(` and `waitpid(`.
+- **A callback changes its argument type.** The GSSAPI `userok` callback gets a
+  `struct passwd *` since 10.7, no longer a name. `gss-sspi.c` still compiled and
+  would have compared struct bytes with the user name. The only trace was warning
+  C4113, so read the warnings of a merge build; the normal count is zero.
+- **A setup step sits only in the `fork()` branch.** `child_auth_done()` in
+  `sshd.c` reads the startup pipe and relies on `set_nonblock()` just before
+  `fork()`. Our `posix_spawn` branch needs the same line, or one stuck child
+  blocks the listener. Diff that whole block, not just the call that fails.
+- **Paths are split into folder and file.** `ssh-keygen -R` and `-H` change into
+  the folder first. `dirname()` only knows `/`, the Windows `basename()` also
+  `\`, so `-f C:\dir\known_hosts` would have rewritten a `known_hosts` in the
+  current folder. We convert to `/` first, and turn `C:` into `C:/`. Leave
+  `dirname()` alone: other callers loop on its result.
+- **A file is written through `mkstemp()` and `fchmod()`.** `mkstemp()` gives an
+  ACL without other users and our `fchmod()` cannot change ACLs. `write_krl()`
+  opens its temporary file with 0644 on Windows for that reason.
+
+Also from 10.7p1: upstream's tag has `SSH_PORTABLE "p2"` in `version.h`, left
+over from 10.6p2. Ours says `p1`; check the value instead of copying it.
+
 ## Conflict hotspots
 
 These paths conflicted or needed manual follow-up on the 10.3p1 merge.
@@ -137,6 +164,9 @@ Expect the same areas next time.
   10.5p1 added `kexmlkem768ecdh.c` (mlkem768nistp256-sha256).
   10.6p1 added nothing the Win32 build needs and dropped `sshpty.o` from
   `SSHDOBJS`, so `win32_sshpty.c` left `sshd.vcxproj`.
+  10.7p1 added `ssh-mldsa-ecdsa.c`. Its `packet.c` and `krl.c` also call
+  `asmprintf()`, so `ssh-keyscan`, `ssh-pkcs11-helper` and `unittest-kex` now
+  need `win32-utf8.c`.
   Fastest way to catch these: extract `LIBSSH_OBJS` from `Makefile.in`, map
   `.o`→`.c`, and diff against the `ClCompile` entries in `libssh.vcxproj`.
   Three names always show up as missing and are absent **by design**, so don't
@@ -200,7 +230,12 @@ conflicts.
   upstream helpers it mirrors.
 - `ssh-agent/keyagent-request.c` — agent request handling. PKCS11 dispatch
   changed in 10.3p1 (keyblob-based, replacing `RSA_METHOD`/`EC_KEY_METHOD`);
-  future agent/PKCS11 changes upstream will show up here.
+  future agent/PKCS11 changes upstream will show up here. Nothing in
+  `ssh-agent.c` reaches Windows by merging: read its log each time and port what
+  applies. 10.7p1's limits for remote connections are in (`socket_is_remote()`);
+  its key count limit is not (`ROADMAP.md`). To test without the service, start
+  `ssh-agent.exe <handle>` with an inherited overlapped pipe handle. A failed
+  session bind drops the connection. Unelevated it cannot write the key store.
 - `pwd.c` — Windows has no `sshd` privsep user; `getpwnam("sshd")` always
   fails. The `lookup_sid` debug message is at level 3 so it only shows
   under `-ddd`. Preserve this.
@@ -244,11 +279,17 @@ Some upstream files carry Windows-specific edits. Recurring ones:
   never conflicts when upstream edits the original. 10.3p1 swapped the
   `match_pattern` arguments and our copy kept the old order until the 2026-10
   base merge. Diff the two branches of that `#ifdef` after every merge.
-- **`readconf.c`: `ssh_valid_ruser` keeps `\` legal on Windows.** 10.6p1
-  refuses `$` and `\` in a username given on the command line. `DOMAIN\user`
-  is the native account syntax, so our `#ifdef WINDOWS` branch refuses `$` but
+- **`readconf.c`: `valid_ruser` keeps `\` legal on Windows.** Since 10.6p1
+  upstream refuses `$` and `\` in a username given on the command line, and
+  since 10.7p1 in the whole jump host string too, both through `valid_ruser()`.
+  `DOMAIN\user` is the native account syntax, so our `#ifdef WINDOWS` branch
   allows `\` except in last position (the rule upstream had until 10.5p1).
   A deliberate deviation; mirror any character upstream adds to the list.
+- **`auth.c`: do not call `getpwnam()` again in `getpwnamallow()`.** We used to,
+  to get the normalized name. Since 10.7p1 the function works on a `pwcopy()` and
+  ends in `pwfree()`, which would free the static struct a second call returns.
+- **`misc.c` `waitfd()`: our own loop** (no `sigprocmask`). Port fixes by hand;
+  10.7p1's "never report 0 ms left when data is ready" is in both branches.
 - **`defines.h`: Windows is exempt from `SKIP_PRIVDROP`.** `config.h.vs`
   defines `DISABLE_FD_PASSING`, which since 10.6p1 would make sshd force
   `GatewayPorts no` and `AllowStreamLocalForwarding no` and refuse `-R` below
@@ -299,8 +340,8 @@ Some upstream files carry Windows-specific edits. Recurring ones:
 - **Don't resurrect PowerShell team CI.** `.azdo/`, `.github/`, and
   `AzDOBuildTools/` were removed; they belonged to Microsoft's release
   pipeline and don't apply here.
-- **Keep key defaults aligned with upstream** (ed25519 / ECDSA 256-bit at
-  10.3p1). Deviating requires a documented reason.
+- **Keep key defaults aligned with upstream** (ECDSA P-384 since
+  10.7p1, ed25519 before). Deviating requires a documented reason.
 - **Our README replaces upstream's.** After each merge, restore this
   fork's README (prerequisites, Windows build steps, known issues).
   Upstream's README will clobber it in a fast-forward-heavy merge.
@@ -315,19 +356,20 @@ Some upstream files carry Windows-specific edits. Recurring ones:
 ## Post-merge verification checklist
 
 1. **Build all 14 main binaries** from `contrib/win32/openssh` solution.
-   Build-clean is the bar; warnings are acceptable.
+   Build-clean is the bar, and read every warning: see "What git does not flag".
 2. **Build and run unit tests.** `unittest-misc` and `unittest-win32compat`
    often break first because upstream's test infrastructure churns (new
    `test_*.c` files, new stubs needed). Add missing sources to the
    `.vcxproj`; add stubs for `benchmarks()` etc. to win32compat tests.
-   Running them: `unittest-sshkey` / `unittest-hostkeys` need `-d testdata`;
+   Running them: `unittest-sshkey`, `unittest-hostkeys` and `unittest-crypto` need
+   `-d <repo>/regress/unittests/<name>/testdata`;
    `unittest-win32compat`'s symlink tests (from ~test #39) need elevation or
    Developer Mode; unelevated they fail on `symlink() = -1`, which is
    environmental, not a regression. The suite stops at the first failed
    assert, so an unelevated run says nothing about the tests after the
    symlink ones: run it elevated once. Microsoft's 10.5p1 base wired in
-   `unittest-crypto`; upstream's `regress/unittests/servconf` (10.4p1) is
-   still not in the Win32 solution.
+   `unittest-crypto`; upstream's `regress/unittests/servconf` (10.4p1) and our
+   `unittest-utf8.vcxproj` are not in the Win32 solution, which leaves nine suites.
 3. **Checks that need neither elevation nor credentials** — worth running
    first, because they catch most of what a merge breaks:
    `ssh -V` and the PE metadata (`(Get-Item ssh.exe).VersionInfo`) must both
@@ -336,6 +378,9 @@ Some upstream files carry Windows-specific edits. Recurring ones:
    `-Y sign`/`-Y verify` round-trip per key type, including a deliberately
    tampered payload that must be rejected; `ssh-keyscan -p 22 127.0.0.1`
    against any live sshd for a full KEX handshake; and `sshd -t -f <config>`.
+   `sftp -D <path>/sftp-server.exe -b <batch>` tests transfers, `lls` and `lmkdir`
+   without a login. An unelevated `sshd -D -e` on a high port serves key exchange
+   up to authentication, enough to exercise the listener.
    Note `ssh-keygen -Y verify` reads the signed data from **stdin**; without
    a redirect it hangs, looking like a broken binary. A rejected verify exits
    127 (10.6p1 too), not 255. `-Y sign` stops at an overwrite prompt if the
@@ -404,9 +449,13 @@ silently reused and the build proves nothing. Afterwards
 `(Get-Item bin\x64\Release\libcrypto.dll).VersionInfo` must show the new
 version.
 
+On 2026-12-28 the release `libcrypto.dll` was gone from `vcpkg_installed`, cause
+unknown; the build then fails only in the unit tests' copy step. The same file is
+in vcpkg's binary cache (`%LOCALAPPDATA%\vcpkg\archives`).
+
 ## Version floor
 
-The Win32 base (`win32/latestw_all`) is at 10.5p1, merged here 2026-11-09.
+The Win32 base (`win32/latestw_all`) is at 10.6p1, merged here 2026-12-28.
 Every upstream release after that merges through us, not through PowerShell:
 expect the Win32 compat layer to need more adjustment the further upstream
 moves ahead of `latestw_all`.
@@ -442,14 +491,6 @@ forwarding disabled: couldn't create listener socket"), nor can
 Testing `ssh -A localhost ssh-add -l` on one machine proves nothing: with no
 forwarded socket, `ssh-add` reaches the local agent service directly. Look at
 `echo %SSH_AUTH_SOCK%` in the session instead.
-
-### `mkdir_path()` takes a drive letter for a relative name
-
-New in 10.6p1 (`misc.c`). Its fallback for platforms without `openat`, the one
-Windows compiles, treats every path not starting with `/` as relative, so
-`D:/x/y` becomes `<cwd>/D:/x/y` and fails with "Invalid argument". Reachable
-through `lmkdir -p` in `sftp`; relative paths and the remote `mkdir -p` work.
-Not fixed: it would mean patching an upstream helper for one niche command.
 
 ### What the session process runs as
 

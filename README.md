@@ -1,17 +1,17 @@
-# OpenSSH for Windows 10.6p2
+# OpenSSH for Windows 10.7p1
 
-A Windows build of [OpenSSH 10.6p2](https://www.openssh.com/txt/release-10.6p2) based on the [PowerShell/openssh-portable](https://github.com/PowerShell/openssh-portable) Win32 fork.
+A Windows build of [OpenSSH 10.7p1](https://www.openssh.com/txt/release-10.7) based on the [PowerShell/openssh-portable](https://github.com/PowerShell/openssh-portable) Win32 fork.
 
-The official Win32-OpenSSH release is currently at 10.4p1 (Preview). This project merges upstream OpenSSH 10.6p2 into the Win32 fork to bring post-quantum cryptography support and other improvements to Windows ahead of the official release.
+The official Win32-OpenSSH release is currently at 10.4p1 (Preview). This project merges upstream OpenSSH 10.7p1 into the Win32 fork to bring post-quantum cryptography support and other improvements to Windows ahead of the official release.
 
 ## What's included
 
-- **OpenSSH 10.6p2** features merged into the Win32 fork
+- **OpenSSH 10.7p1** features merged into the Win32 fork
 - **Post-quantum key exchange**: ML-KEM (mlkem768x25519-sha256) offered by default, plus mlkem768nistp256-sha256
-- **Post-quantum signatures**: `ssh-mldsa44-ed25519` host and user keys, in the default algorithm list since 10.6 (keys made under the earlier experimental `@openssh.com` name must be regenerated, see [Upgrading from 10.4](#upgrading-from-104))
+- **Post-quantum signatures**: `ssh-mldsa44-ed25519` and, new in 10.7, `ssh-mldsa87-p384` host and user keys, preferred over the classic types since 10.7 (mldsa44 keys made under the earlier experimental `@openssh.com` name must be regenerated, see [Upgrading from 10.4](#upgrading-from-104))
 - **PQC negotiation warnings** when connecting to servers that don't support post-quantum key exchange
 - **DSA and XMSS support removed** (aligned with upstream)
-- **Key defaults aligned with upstream**: ed25519 default key type, 256-bit ECDSA
+- **Key defaults aligned with upstream**: plain `ssh-keygen` creates an ECDSA P-384 key since 10.7 (ed25519 before). That key is **not** post-quantum; for one that is, use `ssh-keygen -t mldsa44-ed25519` or `-t mldsa87-p384`
 - **PKCS#11 rewrite**: keyblob-based dispatch replacing legacy RSA_METHOD/EC_KEY_METHOD
 
 All 14 binaries and all unit tests build cleanly: `ssh`, `sshd`, `sshd-auth`, `sshd-session`, `scp`, `sftp`, `sftp-server`, `ssh-agent`, `ssh-add`, `ssh-keygen`, `ssh-keyscan`, `ssh-shellhost`, `ssh-sk-helper`, `ssh-pkcs11-helper`.
@@ -53,7 +53,7 @@ WiX v6 and its extensions are pulled in automatically via NuGet -- no separate W
 ```powershell
 dotnet build contrib\win32\install\openssh.wixproj -t:Rebuild `
   -p:Platform=x64 -p:Configuration=Release `
-  -p:ProductVersion=10.6.2
+  -p:ProductVersion=10.7.1
 ```
 
 Produces `contrib\win32\install\bin\x64\Release\openssh.msi`.
@@ -77,14 +77,19 @@ Restart-Service sshd
 
 User keys made under 10.4 (`id_mldsa44_ed25519`) must be regenerated too, and their `authorized_keys` entries replaced.
 
+## Upgrading to 10.7
+
+- The first start of `sshd` creates the new host key `ssh_host_mldsa87_p384_key` next to the existing ones.
+- `ssh-agent` no longer lets forwarded connections remove PKCS#11 providers or add FIDO keys. To allow that again, add `-Oallow-remote-pkcs11` or `-Oallow-remote-fido` to the command line of the `ssh-agent` service.
+
 ## Origin
 
 This is a merge of:
 
-- **Base**: [PowerShell/openssh-portable](https://github.com/PowerShell/openssh-portable) `latestw_all` branch (Win32 fork, at OpenSSH 10.5p1 since October 2026)
-- **Upstream**: [openssh/openssh-portable](https://github.com/openssh/openssh-portable) tag `V_10_6_P2`
+- **Base**: [PowerShell/openssh-portable](https://github.com/PowerShell/openssh-portable) `latestw_all` branch (Win32 fork, at OpenSSH 10.6p1 since December 2026)
+- **Upstream**: [openssh/openssh-portable](https://github.com/openssh/openssh-portable) tag `V_10_7_P1`
 
-Win32-specific changes (Windows service integration, process spawning via `posix_spawn`, Windows authentication, path handling) are preserved. Upstream changes to shared code (SOCKS parsing, certificate validation, PKCS#11 dispatch, key exchange) are taken from 10.6p2.
+Win32-specific changes (Windows service integration, process spawning via `posix_spawn`, Windows authentication, path handling) are preserved. Upstream changes to shared code (SOCKS parsing, certificate validation, PKCS#11 dispatch, key exchange) are taken from 10.7p1.
 
 ### Windows compat layer additions
 
@@ -94,8 +99,7 @@ The merge required new compat headers in `contrib/win32/win32compat/inc/` to sat
 
 - The PKCS#11 client (`ssh-pkcs11-client.c`) uses the new upstream keyblob-based dispatch. The Windows agent's PKCS#11 key management in `keyagent-request.c` provides backward-compatible local key tracking.
 - Agent forwarding into this `sshd` (`ssh -A` to a Windows server) does not work, and neither does `ControlMaster`: the Windows compatibility layer has no Unix-domain server sockets. `ssh -A` from Windows to other servers is unaffected.
-- `sftp`: `lmkdir -p` fails for an absolute Windows path such as `D:/dir/sub`. Relative paths and the remote `mkdir -p` work.
-- Since 10.6p1 `ssh` refuses a `$` in a username given on the command line. `DOMAIN\user` keeps working: this build exempts the backslash that upstream also refuses. For an account name containing `$`, set `User` in `ssh_config`.
+- Since 10.6p1 `ssh` refuses a `$` in a username given on the command line. `DOMAIN\user` keeps working, also for jump hosts: this build exempts the backslash that upstream also refuses. For an account name containing `$`, set `User` in `ssh_config`.
 
 ## Disclaimer
 
