@@ -55,18 +55,6 @@ trigger forces one, see `MERGE_NOTES.md`).
 
 ## Follow-ups
 
-- **Kerberos login (GSSAPI) is untested on 10.7.** The user check in `gss-sspi.c`
-  was adapted to a changed interface. Needs a domain-joined server and
-  `GSSAPIAuthentication yes`: the matching user gets in, another one does not.
-- **Windows agent: no limit on the number of keys.** Upstream caps it at 2048
-  since 10.7 (`8038f615a`). Ours stores keys in the user's registry, so it means
-  counting subkeys before both add paths in `keyagent-request.c`.
-- **Windows agent: malformed reply to a session bind.** `process_extension()`
-  puts a length before the status, so clients log "invalid format" at debug2
-  although the bind worked. As old as the 8.9 port; drop the `sshbuf_put_u32`.
-- **Forwarding can use up all descriptors.** 10.7 reserves 32 for new sessions
-  (`channel_fwd_fd()`), based on `RLIMIT_NOFILE`, which Windows lacks. Our table
-  has 256 (`MAX_FDS`); use that as the limit.
 - **MSI forgets its install folder on upgrade.** Without
   `INSTALLFOLDER=C:\OpenSSH\` an upgrade moves to `C:\Program Files\OpenSSH\`.
   Fold into the install-path picker work above.

@@ -338,6 +338,36 @@ parse_key_constraints(struct sshbuf *m)
 	return 0;
 }
 
+/*
+ * Returns non-zero if storing this key would exceed AGENT_MAX_IDENTITIES.
+ * Replacing a key that is already stored is always allowed.
+ */
+static int
+key_store_is_full(HKEY user_root, const char *thumbprint)
+{
+	HKEY root = NULL, sub = NULL;
+	DWORD count = 0;
+	int full = 0;
+
+	if (RegOpenKeyExW(user_root, SSH_KEYS_ROOT, 0,
+	    KEY_QUERY_VALUE | KEY_WOW64_64KEY, &root) != 0)
+		return 0;	/* no store yet */
+	if (RegQueryInfoKeyW(root, NULL, NULL, NULL, &count, NULL, NULL,
+	    NULL, NULL, NULL, NULL, NULL) != 0) {
+		error_f("cannot count stored keys");
+		full = 1;
+	} else if (count >= AGENT_MAX_IDENTITIES &&
+	    RegOpenKeyExA(root, thumbprint, 0,
+	    KEY_QUERY_VALUE | KEY_WOW64_64KEY, &sub) != 0) {
+		error_f("too many identities");
+		full = 1;
+	}
+	if (sub)
+		RegCloseKey(sub);
+	RegCloseKey(root);
+	return full;
+}
+
 int
 process_add_identity(struct sshbuf* request, struct sshbuf* response, struct agent_connection* con) 
 {
@@ -381,6 +411,7 @@ process_add_identity(struct sshbuf* request, struct sshbuf* response, struct age
 	    convert_blob(con, blob, blob_len, &eblob, &eblob_len, 1) != 0 ||
 	    ((thumbprint = sshkey_fingerprint(key, SSH_FP_HASH_DEFAULT, SSH_FP_DEFAULT)) == NULL) ||
 	    get_user_root(con, &user_root) != 0 ||
+	    key_store_is_full(user_root, thumbprint) ||
 	    RegCreateKeyExW(user_root, SSH_KEYS_ROOT, 0, 0, 0, KEY_WRITE | KEY_WOW64_64KEY, &sa, &reg, NULL) != 0 ||
 	    RegCreateKeyExA(reg, thumbprint, 0, 0, 0, KEY_WRITE | KEY_WOW64_64KEY, &sa, &sub, NULL) != 0 ||
 	    RegSetValueExW(sub, NULL, 0, REG_BINARY, eblob, eblob_len) != 0 ||
@@ -775,6 +806,14 @@ int process_add_smartcard_key(struct sshbuf* request, struct sshbuf* response, s
 
 	for (i = 0; i < count; i++) {
 		key = keys[i];
+		free(thumbprint);
+		if ((thumbprint = sshkey_fingerprint(key, SSH_FP_HASH_DEFAULT, SSH_FP_DEFAULT)) == NULL) {
+			error_f("failed to add key to store");
+			goto done;
+		}
+		/* keep the keys that fit, like ssh-agent.c */
+		if (key_store_is_full(user_root, thumbprint))
+			break;
 		if (sa.lpSecurityDescriptor)
 			LocalFree(sa.lpSecurityDescriptor);
 		if (reg) {
@@ -789,7 +828,6 @@ int process_add_smartcard_key(struct sshbuf* request, struct sshbuf* response, s
 		sa.nLength = sizeof(sa);
 		if ((!ConvertStringSecurityDescriptorToSecurityDescriptorW(REG_KEY_SDDL, SDDL_REVISION_1, &sa.lpSecurityDescriptor, &sa.nLength)) ||
 			sshkey_to_blob(key, &pubkey_blob, &pubkey_blob_len) != 0 ||
-			((thumbprint = sshkey_fingerprint(key, SSH_FP_HASH_DEFAULT, SSH_FP_DEFAULT)) == NULL) ||
 			RegCreateKeyExW(user_root, SSH_KEYS_ROOT, 0, 0, 0, KEY_WRITE | KEY_WOW64_64KEY, &sa, &reg, NULL) != 0 ||
 			RegCreateKeyExA(reg, thumbprint, 0, 0, 0, KEY_WRITE | KEY_WOW64_64KEY, &sa, &sub, NULL) != 0 ||
 			RegSetValueExW(sub, NULL, 0, REG_BINARY, pubkey_blob, (DWORD)pubkey_blob_len) != 0 ||
@@ -800,6 +838,9 @@ int process_add_smartcard_key(struct sshbuf* request, struct sshbuf* response, s
 			goto done;
 		}
 	}
+
+	if (i == 0)
+		goto done;
 
 	debug("added smartcard keys to store");
 
@@ -1104,7 +1145,7 @@ process_ext_session_bind(struct sshbuf* request, struct agent_connection* con)
 int
 process_extension(struct sshbuf* request, struct sshbuf* response, struct agent_connection* con)
 {
-	int r, success = 0;
+	int r, success = 0, unsupported = 0;
 	char *name;
 
 	debug2_f("entering");
@@ -1114,17 +1155,17 @@ process_extension(struct sshbuf* request, struct sshbuf* response, struct agent_
 	}
 	if (strcmp(name, "session-bind@openssh.com") == 0)
 		success = process_ext_session_bind(request, con);
-	else
+	else {
 		debug_f("unsupported extension \"%s\"", name);
+		unsupported = 1;
+	}
 	free(name);
 send:
-	if ((r = sshbuf_put_u32(response, 1) != 0) ||
-		((r = sshbuf_put_u8(response, success ? SSH_AGENT_SUCCESS : SSH_AGENT_FAILURE)) != 0))
+	if ((r = sshbuf_put_u8(response, success ? SSH_AGENT_SUCCESS : SSH_AGENT_FAILURE)) != 0)
 		fatal_fr(r, "compose");
 
-	r = success ? 0 : -1;
-	
-	return r;
+	/* a failed bind drops the connection, asking for an unknown extension does not */
+	return success || unsupported ? 0 : -1;
 }
 
 #if 0

@@ -1025,7 +1025,7 @@ gss_display_name(_Out_ OM_uint32 * minor_status, _In_ gss_name_t input_name,
 	if (ssh_gss_sspi_init(minor_status) == 0) 
 		return GSS_S_FAILURE;
 
-	output_name_buffer->length = strlen(input_name) + 1;
+	output_name_buffer->length = strlen(input_name);
 	if ((output_name_buffer->value = _strdup(input_name)) == NULL)
 		return GSS_S_FAILURE;
 
@@ -1104,7 +1104,7 @@ gss_display_status(_In_ OM_uint32 * minor_status, _In_ OM_uint32 status_value, _
 		message_string = "GSS_S_UNSEQ_TOKEN";
 
 	/* copy local status string to the output buffer */
-	status_string->length = strlen(message_string) + 1;
+	status_string->length = strlen(message_string);
 	if ((status_string->value = _strdup(message_string)) == NULL)
 		return GSS_S_FAILURE;
 

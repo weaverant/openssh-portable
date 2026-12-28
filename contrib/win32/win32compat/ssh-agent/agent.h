@@ -25,6 +25,8 @@
 #define AGENT_MAX_SESSION_IDS		16
 /* Maximum size of session ID */
 #define AGENT_MAX_SID_LEN		128
+/* Maximum number of keys to store per user; same limit as ssh-agent.c */
+#define AGENT_MAX_IDENTITIES		2048
 /* Maximum number of destination constraints to accept on a key */
 #define AGENT_MAX_DEST_CONSTRAINTS	1024
 

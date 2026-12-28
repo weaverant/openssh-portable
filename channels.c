@@ -2154,6 +2154,8 @@ channel_fwd_fd(int fd)
 	if (getrlimit(RLIMIT_NOFILE, &rlim) == 0 &&
 	    rlim.rlim_cur != RLIM_INFINITY && rlim.rlim_cur <= LONG_MAX)
 		maxfd = (long)rlim.rlim_cur;
+#elif defined(WINDOWS)
+	maxfd = getdtablesize();
 #endif
 	if (fd == -1 || maxfd <= CHANNEL_RESERVED_FDS ||
 	    fd < maxfd - CHANNEL_RESERVED_FDS)

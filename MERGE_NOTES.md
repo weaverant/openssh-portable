@@ -129,6 +129,11 @@ git tag v<X>.<Y>p<N>-win32
   `struct passwd *` since 10.7, no longer a name. `gss-sspi.c` still compiled and
   would have compared struct bytes with the user name. The only trace was warning
   C4113, so read the warnings of a merge build; the normal count is zero.
+- **An upstream helper gets stricter.** `ssh_gssapi_last_error()` now refuses a zero
+  byte inside its text, and `gss-sspi.c` counted the closing one. `ssh` died
+  whenever there was no Kerberos ticket. Only a login test shows this: a domain
+  controller and a joined server, `GSSAPIAuthentication yes`. By name the user
+  gets in, as another user not; by address `ssh` must go on to the key.
 - **A setup step sits only in the `fork()` branch.** `child_auth_done()` in
   `sshd.c` reads the startup pipe and relies on `set_nonblock()` just before
   `fork()`. Our `posix_spawn` branch needs the same line, or one stuck child
@@ -232,10 +237,12 @@ conflicts.
   changed in 10.3p1 (keyblob-based, replacing `RSA_METHOD`/`EC_KEY_METHOD`);
   future agent/PKCS11 changes upstream will show up here. Nothing in
   `ssh-agent.c` reaches Windows by merging: read its log each time and port what
-  applies. 10.7p1's limits for remote connections are in (`socket_is_remote()`);
-  its key count limit is not (`ROADMAP.md`). To test without the service, start
+  applies. 10.7p1's limits for remote connections (`socket_is_remote()`) and its
+  key limit (`key_store_is_full()`) are in. To test without the service, start
   `ssh-agent.exe <handle>` with an inherited overlapped pipe handle. A failed
-  session bind drops the connection. Unelevated it cannot write the key store.
+  session bind drops the connection. Unelevated it cannot write the key store;
+  for that, build a throwaway agent with another `SSH_AGENT_ROOT` and `IU` in
+  `REG_KEY_SDDL`.
 - `pwd.c` — Windows has no `sshd` privsep user; `getpwnam("sshd")` always
   fails. The `lookup_sid` debug message is at level 3 so it only shows
   under `-ddd`. Preserve this.
@@ -288,6 +295,9 @@ Some upstream files carry Windows-specific edits. Recurring ones:
 - **`auth.c`: do not call `getpwnam()` again in `getpwnamallow()`.** We used to,
   to get the normalized name. Since 10.7p1 the function works on a `pwcopy()` and
   ends in `pwfree()`, which would free the static struct a second call returns.
+- **`channels.c` `channel_fwd_fd()`: Windows has no `RLIMIT_NOFILE`**, so the limit
+  is `getdtablesize()` (256). Without it, about 244 forwarded connections end the
+  whole session.
 - **`misc.c` `waitfd()`: our own loop** (no `sigprocmask`). Port fixes by hand;
   10.7p1's "never report 0 ms left when data is ready" is in both branches.
 - **`defines.h`: Windows is exempt from `SKIP_PRIVDROP`.** `config.h.vs`
