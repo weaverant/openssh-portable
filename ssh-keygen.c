@@ -69,6 +69,9 @@
 #ifdef ENABLE_PKCS11
 #include "ssh-pkcs11.h"
 #endif
+#ifdef WINDOWS
+#include "misc_internal.h"
+#endif
 
 #define DEFAULT_KEY_TYPE_NAME "ecdsa"
 
@@ -1348,7 +1351,22 @@ do_known_hosts(struct passwd *pw, const char *name, int find_host,
 	if (inplace) {
 		dir = xstrdup(identity_file);
 		file = xstrdup(identity_file);
-		if ((cp = dirname(dir)) == NULL || chdir(cp) == -1 ||
+#ifdef WINDOWS
+		/*
+		 * dirname() only splits at '/', the Windows basename() at '\'
+		 * as well: C:\dir\file would become "file" in the current
+		 * directory, and we would rewrite the wrong file.
+		 */
+		convertToForwardslash(dir);
+		convertToForwardslash(file);
+#endif
+		cp = dirname(dir);
+#ifdef WINDOWS
+		/* a bare "C:" is that drive's current directory, not its root */
+		if (cp != NULL && strlen(cp) == 2 && cp[1] == ':')
+			strlcat(cp, "/", MAXPATHLEN); /* dirname() buffer size */
+#endif
+		if (cp == NULL || chdir(cp) == -1 ||
 		    (file = basename(file)) == NULL)
 			fatal("Cannot enter directory of %s: %s",
 			    identity_file, strerror(errno));
@@ -2601,7 +2619,11 @@ write_krl(const char *path, struct sshbuf *kbuf)
 	exists = stat(path, &sb) == 0;
 	if (exists && !S_ISREG(sb.st_mode)) {
 		/* Can't be replaced by rename, e.g. /dev/stdout */
+#ifdef WINDOWS
+		if ((r = sshbuf_write_file(path, kbuf, 0644)) != 0)
+#else
 		if ((r = sshbuf_write_file(path, kbuf)) != 0)
+#endif
 			fatal_r(r, "write %s", path);
 		return;
 	}
@@ -2616,8 +2638,17 @@ write_krl(const char *path, struct sshbuf *kbuf)
 		umask(mode);
 		mode = 0644 & ~mode;
 	}
+#ifdef WINDOWS
+	/*
+	 * mkstemp() creates a file that only its owner can read, and fchmod()
+	 * cannot change an ACL: other users' ssh could not read the KRL.
+	 */
+	xasprintf(&tmp, "%s.%08x%08x", path, arc4random(), arc4random());
+	if ((fd = open(tmp, O_RDWR|O_CREAT|O_EXCL, 0644)) == -1)
+#else
 	xasprintf(&tmp, "%s.XXXXXXXXXX", path);
 	if ((fd = mkstemp(tmp)) == -1)
+#endif
 		fatal("Cannot create temporary file for KRL \"%s\": %s",
 		    path, strerror(errno));
 	/* Keep ownership where possible, but don't admit a different group */

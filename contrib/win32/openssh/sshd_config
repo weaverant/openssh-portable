@@ -14,6 +14,8 @@
 #HostKey __PROGRAMDATA__/ssh/ssh_host_rsa_key
 #HostKey __PROGRAMDATA__/ssh/ssh_host_ecdsa_key
 #HostKey __PROGRAMDATA__/ssh/ssh_host_ed25519_key
+#HostKey __PROGRAMDATA__/ssh/ssh_host_mldsa44_ed25519_key
+#HostKey __PROGRAMDATA__/ssh/ssh_host_mldsa87_p384_key
 
 # Ciphers and keying
 #RekeyLimit default none

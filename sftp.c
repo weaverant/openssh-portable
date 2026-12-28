@@ -1455,6 +1455,19 @@ makeargv(const char *arg, int *argcp, int sloppy, char *lastquote,
 static void
 local_do_ls(const char *args)
 {
+#ifdef WINDOWS
+	/* no fork() here, and _PATH_LS is "dir", which only the shell knows */
+	if (!args || !*args)
+		local_do_shell(_PATH_LS);
+	else {
+		int len = strlen(_PATH_LS " ") + strlen(args) + 1;
+		char *buf = xmalloc(len);
+
+		snprintf(buf, len, _PATH_LS " %s", args);
+		local_do_shell(buf);
+		free(buf);
+	}
+#else
 	char **argv;
 	int i, j, argc, status;
 	arglist ls_args;
@@ -1498,6 +1511,7 @@ local_do_ls(const char *args)
 	else if (WEXITSTATUS(status))
 		error("%s exited with status %d", _PATH_LS,
 		    WEXITSTATUS(status));
+#endif /* WINDOWS */
 }
 
 static int

@@ -148,7 +148,8 @@ if (Test-Path $sshProgDataPath)
     Repair-SSHFolderPermission -FilePath $sshProgDataPath @psBoundParameters
     # Files in SSH Folder (excluding private key files)
     # owner: System or Admins; full access: System, Admins; read/readandexecute/synchronize permissable: Authenticated Users
-    $privateKeyFiles = @("ssh_host_dsa_key", "ssh_host_ecdsa_key", "ssh_host_ed25519_key", "ssh_host_rsa_key")
+    $privateKeyFiles = @("ssh_host_dsa_key", "ssh_host_ecdsa_key", "ssh_host_ed25519_key", "ssh_host_rsa_key",
+        "ssh_host_mldsa44_ed25519_key", "ssh_host_mldsa87_p384_key")
     Get-ChildItem -Path (Join-Path $sshProgDataPath '*') -Recurse -Exclude ($privateKeyFiles) -Force | ForEach-Object {
         Repair-SSHFolderFilePermission -FilePath $_.FullName @psBoundParameters
     }

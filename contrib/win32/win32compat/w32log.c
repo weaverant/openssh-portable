@@ -38,7 +38,8 @@
 #include "inc\utf.h"
 #include "openssh-events.h"
 
-#define MSGBUFSIZ 1024
+/* log.c hands over up to 4 KB; longer lines are dropped, not truncated */
+#define MSGBUFSIZ (4 * 1024 + 128)
 static int logfd = -1;
 static int sftp_server_logfd = -1;
 const char* identity = NULL;

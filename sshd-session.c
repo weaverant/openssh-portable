@@ -687,14 +687,6 @@ privsep_preauth(struct ssh *ssh)
 		debug2("Network child is on pid %ld", (long)pid);
 
 		pmonitor->m_pid = pid;
-		if (have_agent) {
-			r = ssh_get_authentication_socket(&auth_sock);
-			if (r != 0) {
-				error("Could not get agent socket: %s",
-					ssh_err(r));
-				have_agent = 0;
-			}
-		}
 
 		close(pmonitor->m_recvfd);
 		close(pmonitor->m_log_sendfd);

@@ -358,7 +358,7 @@
 /* Define to 1 if you have the `dirfd' function. */
 /* Defined on Windows to suppress upstream's dirfd() compat prototype which
  * pulls in <dirent.h> and conflicts with the win32compat mkdir macro mapping. */
-#define HAVE_DIRFD 1
+/* #undef HAVE_DIRFD */
 
 /* Define to 1 if you have the `dirname' function. */
 /* #define HAVE_DIRNAME 1 */
